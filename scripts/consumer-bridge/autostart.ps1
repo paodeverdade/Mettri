@@ -3,12 +3,13 @@
 #   powershell -ExecutionPolicy Bypass -File autostart.ps1            # instala
 #   powershell -ExecutionPolicy Bypass -File autostart.ps1 -Remove    # remove
 #
-# Cria um atalho em Startup apontando pro pythonw (sem janela). Assim o
-# bridge sobe sozinho a cada logon e a extensão só conversa via HTTP.
+# Instala um atalho em Startup apontando para watch.ps1 (sem janela). O watch.ps1
+# e o watchdog: sobe o servidor e o reinicia se ele cair/travar. Assim o bridge
+# sobrevive a reboot, crash e update do Chrome.
 param([switch]$Remove)
 
 $bridgeDir = $PSScriptRoot
-$server = Join-Path $bridgeDir "server.py"
+$watch = Join-Path $bridgeDir "watch.ps1"
 $lnk = Join-Path ([Environment]::GetFolderPath("Startup")) "Mettri Consumer Bridge.lnk"
 
 if ($Remove) {
@@ -17,15 +18,16 @@ if ($Remove) {
     return
 }
 
-$pythonw = (Get-Command pythonw -ErrorAction SilentlyContinue).Source
-if (-not $pythonw) { throw "pythonw nao encontrado no PATH." }
+$powershell = (Get-Command powershell -ErrorAction SilentlyContinue).Source
+if (-not $powershell) { throw "powershell nao encontrado no PATH." }
+if (-not (Test-Path $watch)) { throw "watch.ps1 nao encontrado em $bridgeDir." }
 
 $ws = New-Object -ComObject WScript.Shell
 $s = $ws.CreateShortcut($lnk)
-$s.TargetPath = $pythonw
-$s.Arguments = '"' + $server + '"'
+$s.TargetPath = $powershell
+$s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $watch + '"'
 $s.WorkingDirectory = $bridgeDir
 $s.WindowStyle = 7
-$s.Description = "Mettri consumer-bridge (Firebird read-only)"
+$s.Description = "Mettri consumer-bridge (Firebird read-only) + watchdog"
 $s.Save()
 Write-Host "Autostart instalado: $lnk"

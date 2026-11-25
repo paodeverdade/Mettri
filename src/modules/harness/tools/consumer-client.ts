@@ -32,6 +32,12 @@ export async function consultarConsumer<T = unknown>(
   }
 
   if (!res.ok) {
+    // status 0 = o fetch nem chegou ao servidor (processo ausente/porta fechada).
+    if (res.status === 0) {
+      throw new Error(
+        `gateway do Consumer offline em 127.0.0.1:8765 (${res.text.slice(0, 120)}) — rode "npm run bridge:consumer"`,
+      );
+    }
     throw new Error(`consumer-bridge HTTP ${res.status}: ${res.text.slice(0, 200)}`);
   }
 

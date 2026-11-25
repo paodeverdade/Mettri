@@ -88,6 +88,8 @@ whatsapp-snapshot.md
 
 # Local config / segredos (consumer-bridge)
 scripts/consumer-bridge/config.local.json
+scripts/consumer-bridge/bridge.log
+scripts/consumer-bridge/watchdog.log
 __pycache__/
 *.pyc
 

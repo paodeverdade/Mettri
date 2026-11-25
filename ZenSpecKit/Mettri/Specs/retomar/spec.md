@@ -553,7 +553,7 @@ A identificação de compra será feita por IA analisando as mensagens.
 - **Affordance:** botão "Atualizar do Consumer" na seção da fonte. Durante a busca o botão fica **desabilitado** com rótulo "Buscando…", e cliques repetidos são **ignorados** (uma busca por vez) — o estado sobrevive ao re-render do fluxo.
 - **Persistência:** ao concluir com sucesso, a fonte escolhida é **persistida** (`retomarActivitySource`); reabrir o painel mantém "Banco Consumer".
 - **Falhas:** erro do gateway aparece no log com **status + trecho da resposta**; falha de transporte aparece com a **URL da consulta**. Falha nunca é silenciosa.
-- **Pré-requisito operacional:** o gateway local precisa estar no ar (`npm run bridge:consumer`).
+- **Pré-requisito operacional:** o gateway local precisa estar no ar. Ele é **supervisionado no logon** (atalho de Startup → `watch.ps1`, que sonda `/health` a cada 15 s e reinicia o processo se cair ou travar); manual: `npm run bridge:consumer`. Porta fechada → o painel reporta **"gateway do Consumer offline em 127.0.0.1:8765"** (falha de infraestrutura, não timeout de consulta). Cada request fica em `scripts/consumer-bridge/bridge.log` (path, origem, status, duração) e a execução do `isql` tem timeout de 25 s.
 
 ## Registro de envios, máquina A/B e sugestão IA
 
