@@ -20,6 +20,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -27,6 +28,7 @@ from queries import CONSULTAS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.local.json")
+LOG_PATH = os.path.join(HERE, "bridge.log")
 
 
 def _log(msg):
@@ -34,6 +36,15 @@ def _log(msg):
     try:
         if sys.stderr is not None:
             sys.stderr.write("[consumer-bridge] " + msg + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _logfile(msg):
+    """Log em arquivo: unica evidencia quando roda sob pythonw (sem console)."""
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), msg))
     except Exception:  # noqa: BLE001
         pass
 
@@ -49,16 +60,23 @@ def carregar_config():
 CONFIG = carregar_config()
 ISQL = CONFIG["isql"]
 DSN = "%s:%s" % (CONFIG.get("host", "localhost/3050"), CONFIG["db_path"])
+# Sem isto, um isql travado (Firebird bloqueado) pendura o HTTP para sempre e a extensao
+# so ve "timeout". 25s cobre com folga a consulta real (~1s).
+ISQL_TIMEOUT = int(CONFIG.get("isql_timeout", 25))
 
 
 def rodar_isql(sql):
     """Executa 1 SELECT via isql e devolve o texto (decodificado cp1252)."""
     script = "SET LIST ON;\n" + sql.strip().rstrip(";") + ";\nEXIT;\n"
-    p = subprocess.run(
-        [ISQL, "-user", CONFIG["user"], "-password", CONFIG["password"], DSN],
-        input=script.encode("cp1252", errors="replace"),
-        capture_output=True,
-    )
+    try:
+        p = subprocess.run(
+            [ISQL, "-user", CONFIG["user"], "-password", CONFIG["password"], DSN],
+            input=script.encode("cp1252", errors="replace"),
+            capture_output=True,
+            timeout=ISQL_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("consulta excedeu %ds (isql sem resposta no Firebird)" % ISQL_TIMEOUT)
     return p.stdout.decode("cp1252", errors="replace") + p.stderr.decode("cp1252", errors="replace")
 
 
@@ -81,6 +99,7 @@ def parse_isql_list(text):
 
 class Handler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
+        self._last_status = code
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -104,6 +123,17 @@ class Handler(BaseHTTPRequestHandler):
         return origin is None or origin.startswith("chrome-extension://")
 
     def do_GET(self):
+        inicio = time.time()
+        self._last_status = 0
+        try:
+            self._atender()
+        finally:
+            _logfile(
+                "GET %s origin=%s -> %s %.2fs"
+                % (self.path, self.headers.get("Origin"), self._last_status, time.time() - inicio)
+            )
+
+    def _atender(self):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
 
@@ -141,8 +171,10 @@ def main():
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", porta), Handler)
     except OSError as e:
+        _logfile("porta %d ocupada - encerrando: %s" % (porta, e))
         _log("porta %d ocupada (ja rodando?) - encerrando: %s" % (porta, e))
         return
+    _logfile("ouvindo em http://127.0.0.1:%d (pid %d)" % (porta, os.getpid()))
     _log("ouvindo em http://127.0.0.1:%d (Ctrl+C para parar)" % porta)
     try:
         srv.serve_forever()
